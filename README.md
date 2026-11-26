@@ -1,33 +1,25 @@
 # GRIDS Arduino Port — Banks & Rotary Switch
 
-Enhanced, private-development copy of `GRIDS_Arduino_port`.
+Separate feature-development copy of the pure port. The original repository is not modified.
 
-## Bank order (0–7)
+## Bank order (A7 position values 0–7)
 
-0. Stock/Original
-1. Liquid/Ambient DnB
-2. Jungle/Breaks
-3. UK Garage/2-Step
-4. Dub/Steppers
-5. Trap/Halftime
-6. Synthwave
-7. Euclidean
+| Position | Bank | Status |
+|---:|---|---|
+| 0 | Original / stock | Original stock map |
+| 1 | Liquid / ambient DnB | Pending import of the provided 25-node map |
+| 2 | Jungle / breaks | Reserved |
+| 3 | UK garage / 2-step | Reserved |
+| 4 | Dub / steppers | Reserved |
+| 5 | Trap / halftime | Reserved |
+| 6 | Synthwave | Reserved |
+| 7 | Euclidean | Original built-in mode |
 
-A7 uses midpoint buckets around the ideal rungs `n × 1023/7`. Banks 2–6 are reserved until their 25-node maps are supplied.
+A7 is a 10-bit ADC input. Use nearest-rung selection with centers at approximately 0, 146, 292, 439, 585, 731, 878, and 1023. Verify actual ladder readings on the hardware before relying on thresholds.
 
 ## Outputs
 
-- D8: chaos-added-hit trigger (1 kΩ series resistor).
-- D9: 4-bar phrase pulse (1 kΩ series resistor).
-- Existing shift-register reset remains a bar pulse in clock-output mode.
+- D8: planned chaos-added-hit trigger (1 kΩ series resistor).
+- D9: planned phrase pulse output (1 kΩ series resistor). Phrase length is intended to be configurable. The shift-register reset output already provides its existing bar/reset behavior.
 
-## Sketch layout
-
-Arduino sketch folder and entry file:
-
-```text
-GRIDS_Arduino_port_Banks_Rotary_Switch/
-└── GRIDS_Arduino_port_Banks_Rotary_Switch.ino
-```
-
-Keep support files beside the entry file for Arduino IDE compilation.
+**Status:** This repository currently contains the copied original sketch and the A7 quantization helper, but the selector is not yet integrated into the sketch and the DnB node data is not yet compiled into a bank. Do not upload this state expecting the rotary selector to work. Compile and bench-test the completed firmware before using it in a Eurorack module.
