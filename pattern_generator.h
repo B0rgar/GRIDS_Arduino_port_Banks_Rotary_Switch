@@ -46,6 +46,9 @@ enum ClockResolution {
   CLOCK_RESOLUTION_24_PPQN,
   CLOCK_RESOLUTION_LAST
 };
+// Extra outputs on D8 (PB0) and D9 (PB1).
+enum AuxBits { AUX_CHAOS = 1, AUX_PHRASE = 2 };
+
 enum OutputBits {
   OUTPUT_BIT_COMMON = 0x08,
   OUTPUT_BIT_CLOCK = 0x10,
@@ -92,6 +95,8 @@ class PatternGenerator {
   static inline void Reset() {
     step_ = 0;
     pulse_ = 0;
+    bar_count_ = 0;
+    bar_counted_ = false;
     memset(euclidean_step_, 0, sizeof(euclidean_step_));
   }
   static inline void Retrigger() { Evaluate(); }
@@ -111,6 +116,7 @@ class PatternGenerator {
   }
 
   static inline uint8_t state() { return state_; }
+  static inline uint8_t aux_state() { return aux_state_; }
   static inline uint8_t step() { return step_; }
   static inline bool swing() { return options_.swing; }
   static int8_t swing_amount();
@@ -140,10 +146,16 @@ class PatternGenerator {
 
   static inline void IncrementPulseCounter() {
     ++pulse_duration_counter_;
-    if (pulse_duration_counter_ >= kPulseDuration && !options_.gate_mode) state_ = 0;
+    if (pulse_duration_counter_ >= kPulseDuration && !options_.gate_mode) {
+      state_ = 0;
+      aux_state_ = 0;
+    }
   }
   static inline void ClockFallingEdge() {
-    if (options_.gate_mode) state_ = 0;
+    if (options_.gate_mode) {
+      state_ = 0;
+      aux_state_ = 0;
+    }
   }
   static inline PatternGeneratorSettings* mutable_settings() { return &settings_; }
   static bool on_first_beat() { return first_beat_; }
@@ -163,6 +175,7 @@ class PatternGenerator {
   static void Evaluate();
   static void EvaluateEuclidean();
   static void EvaluateDrums();
+  static void UpdatePhrase();
   static uint8_t ReadDrumMap(uint8_t step, uint8_t instrument, uint8_t x, uint8_t y);
 
   static Options options_;
@@ -173,6 +186,9 @@ class PatternGenerator {
   static bool first_beat_;
   static bool beat_;
   static uint8_t state_;
+  static uint8_t aux_state_;
+  static uint8_t bar_count_;
+  static bool bar_counted_;
   static uint8_t part_perturbation_[kNumParts];
   static uint8_t pulse_duration_counter_;
   static uint8_t factory_testing_;

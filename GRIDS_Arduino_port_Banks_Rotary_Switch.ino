@@ -61,6 +61,7 @@ class InternalClock {
   bool high_, rising_, falling_;
 };
 InternalClock internal_clock;
+BankSelector bank_selector;
 
 enum Parameter {
   PARAMETER_NONE, PARAMETER_WAITING, PARAMETER_CLOCK_RESOLUTION,
@@ -73,8 +74,15 @@ uint8_t led_off_timer = 0;
 int8_t swing_amount = 0;
 volatile Parameter parameter = PARAMETER_NONE;
 volatile bool long_press_detected = false;
+volatile uint16_t bank_flash_ticks = 0;  // > 0: LEDs show the bank number
+volatile uint8_t bank_flash_leds = 0;
 
 static inline void UpdateLeds() {
+  if (parameter == PARAMETER_NONE && bank_flash_ticks) {
+    --bank_flash_ticks;
+    PORTD = (PORTD & 0x0F) | (uint8_t)(bank_flash_leds << 4);
+    return;
+  }
   uint8_t pattern;
   if (parameter == PARAMETER_NONE) {
     if (led_off_timer && !--led_off_timer) led_pattern = 0;
@@ -106,6 +114,8 @@ static inline void UpdateShiftRegister() {
     if (!state) led_off_timer = 200;
     else { led_pattern = pattern_generator.led_pattern(); led_off_timer = 0; }
   }
+  // D8 (PB0) = chaos-added hits, D9 (PB1) = phrase pulse. Same 1 ms timing.
+  PORTB = (PORTB & ~0x03) | (pattern_generator.aux_state() & 0x03);
 }
 static const uint8_t ticks_granularity[] = {6, 3, 1};
 
@@ -222,7 +232,19 @@ static void ScanBankSelector() {
   uint32_t now = millis();
   if (now - last_read_ms < 20) return;
   last_read_ms = now;
-  pattern_generator.set_bank(ReadBankPosition(analogRead(A7)));
+  static uint8_t shown_position = 0xFF;
+  uint8_t position = bank_selector.Update(analogRead(A7));
+  pattern_generator.set_bank(position);
+  if (position != shown_position) {  // show the bank number (1..8) in binary
+    shown_position = position;
+    uint8_t n = position + 1;
+    uint8_t leds = ((n & 1) ? LED_HH : 0) | ((n & 2) ? LED_SD : 0) |
+                   ((n & 4) ? LED_BD : 0) | ((n & 8) ? LED_CLOCK : 0);
+    cli();
+    bank_flash_leds = leds;
+    bank_flash_ticks = kBankFlashTicks;
+    sei();
+  }
 }
 
 void setup() {
@@ -230,12 +252,14 @@ void setup() {
   DDRD = 0xF0;
   PORTD = 0x0F;
   pinMode(kLatchPin, OUTPUT); digitalWrite(kLatchPin, HIGH);
+  DDRB |= 0x03; PORTB &= ~0x03;  // D8, D9 outputs (1k series resistor on the jacks)
   SPI.begin(); SPI.setBitOrder(MSBFIRST); SPI.setDataMode(SPI_MODE0); SPI.setClockDivider(SPI_CLOCK_DIV2);
   avrlib::Random::Seed(analogRead(A0) ^ (analogRead(A1) << 5) ^ (uint16_t)micros());
   if (eeprom_read_byte((const uint8_t*)0) == 0xFF) eeprom_write_byte((uint8_t*)0, 0xC8);
   internal_clock.Init();
   pattern_generator.Init();
-  pattern_generator.set_bank(ReadBankPosition(analogRead(A7)));
+  bank_selector.Init(analogRead(A7));
+  pattern_generator.set_bank(bank_selector.position());
   internal_clock.Update(120, pattern_generator.clock_resolution());
   cli();
   TCCR2A = _BV(WGM21); TCCR2B = _BV(CS21) | _BV(CS20); OCR2A = kUpdatePeriod - 1;

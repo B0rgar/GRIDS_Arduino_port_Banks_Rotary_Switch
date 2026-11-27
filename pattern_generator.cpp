@@ -4,6 +4,7 @@
 #include "pattern_generator.h"
 #include "resources.h"
 #include "DnB_patterns.h"
+#include "bank_maps.h"
 #include "avrlib_compat.h"
 #include <avr/eeprom.h>
 #include <avr/pgmspace.h>
@@ -21,6 +22,9 @@ bool PatternGenerator::first_beat_;
 bool PatternGenerator::beat_;
 uint8_t PatternGenerator::euclidean_step_[kNumParts];
 uint8_t PatternGenerator::state_;
+uint8_t PatternGenerator::aux_state_;
+uint8_t PatternGenerator::bar_count_;
+bool PatternGenerator::bar_counted_;
 uint8_t PatternGenerator::pulse_duration_counter_;
 uint8_t PatternGenerator::part_perturbation_[kNumParts];
 PatternGeneratorSettings PatternGenerator::settings_;
@@ -37,12 +41,51 @@ static const prog_uint8_t* const stock_drum_map[5][5] PROGMEM = {
   { node_24, node_19, node_17, node_20, node_22 },
 };
 
+#if GRIDS_ENABLE_DNB
 static const prog_uint8_t* const dnb_drum_map[5][5] PROGMEM = {
   { DnB_node_0, DnB_node_5, DnB_node_10, DnB_node_15, DnB_node_20 },
   { DnB_node_1, DnB_node_6, DnB_node_11, DnB_node_16, DnB_node_21 },
   { DnB_node_2, DnB_node_7, DnB_node_12, DnB_node_17, DnB_node_22 },
   { DnB_node_3, DnB_node_8, DnB_node_13, DnB_node_18, DnB_node_23 },
   { DnB_node_4, DnB_node_9, DnB_node_14, DnB_node_19, DnB_node_24 },
+};
+#endif
+
+// One drum map per bank, indexed by PatternBank. BANK_EUCLIDEAN has no drum
+// map (Euclidean mode); its slot is never read but must exist.
+static const prog_uint8_t* const (* const kBankMaps[BANK_COUNT])[5] = {
+  stock_drum_map,  // BANK_STOCK
+#if GRIDS_ENABLE_DNB
+  dnb_drum_map,  // BANK_DNB
+#else
+  stock_drum_map,
+#endif
+#if GRIDS_ENABLE_JUNGLE
+  jungle_drum_map,  // BANK_JUNGLE
+#else
+  stock_drum_map,
+#endif
+#if GRIDS_ENABLE_UK_GARAGE
+  uk_garage_drum_map,  // BANK_UK_GARAGE
+#else
+  stock_drum_map,
+#endif
+#if GRIDS_ENABLE_DUB
+  dub_drum_map,  // BANK_DUB
+#else
+  stock_drum_map,
+#endif
+#if GRIDS_ENABLE_TRAP
+  trap_drum_map,  // BANK_TRAP
+#else
+  stock_drum_map,
+#endif
+#if GRIDS_ENABLE_SYNTHWAVE
+  synthwave_drum_map,  // BANK_SYNTHWAVE
+#else
+  stock_drum_map,
+#endif
+  stock_drum_map,  // BANK_EUCLIDEAN (unused: Euclidean mode)
 };
 
 static const prog_uint8_t* ReadMapNode(const prog_uint8_t* const map[5][5], uint8_t x, uint8_t y) {
@@ -54,7 +97,7 @@ static const prog_uint8_t* ReadMapNode(const prog_uint8_t* const map[5][5], uint
 uint8_t PatternGenerator::ReadDrumMap(uint8_t step, uint8_t instrument, uint8_t x, uint8_t y) {
   uint8_t i = x >> 6;
   uint8_t j = y >> 6;
-  const prog_uint8_t* const (*map)[5] = bank_ == BANK_DNB ? dnb_drum_map : stock_drum_map;
+  const prog_uint8_t* const (*map)[5] = kBankMaps[bank_ < BANK_COUNT ? bank_ : 0];
   const prog_uint8_t* a_map = ReadMapNode(map, i, j);
   const prog_uint8_t* b_map = ReadMapNode(map, i + 1, j);
   const prog_uint8_t* c_map = ReadMapNode(map, i, j + 1);
@@ -80,12 +123,17 @@ void PatternGenerator::EvaluateDrums() {
   uint8_t accent_bits = 0;
   for (uint8_t i = 0; i < kNumParts; ++i) {
     uint8_t level = ReadDrumMap(step_, i, x, y);
+    const uint8_t base_level = level;  // before the Randomness knob
     if (level < 255 - part_perturbation_[i]) level += part_perturbation_[i];
     else level = 255;
     uint8_t threshold = ~settings_.density[i];
     if (level > threshold) {
       if (level > 192) accent_bits |= instrument_mask;
       state_ |= instrument_mask;
+      // A hit that exists only because of Randomness -> D8.
+      if (base_level <= threshold && (kChaosPartsMask & instrument_mask)) {
+        aux_state_ |= AUX_CHAOS;
+      }
     }
     instrument_mask <<= 1;
   }
@@ -132,14 +180,31 @@ void PatternGenerator::SaveSettings() {
   eeprom_write_byte((uint8_t*)(1), factory_testing_);
 }
 
+void PatternGenerator::UpdatePhrase() {
+  // D9: pulse on step 0 of the first bar of every kPhraseLengthBars bars.
+  const uint8_t n = kPhraseLengthBars ? kPhraseLengthBars : 1;
+  if (step_ == 0) {
+    if (!bar_counted_) {  // Evaluate can run twice on step 0 (Retrigger)
+      bar_counted_ = true;
+      ++bar_count_;
+      if (bar_count_ > n) bar_count_ = 1;
+    }
+    if (bar_count_ == 1) aux_state_ |= AUX_PHRASE;
+  } else {
+    bar_counted_ = false;
+  }
+}
+
 void PatternGenerator::Evaluate() {
   state_ = 0;
+  aux_state_ = 0;
   pulse_duration_counter_ = 0;
   Random::Update();
   state_ |= 0x40;
   state_ |= Random::state() & 0x80;
   if (output_clock()) state_ |= OUTPUT_BIT_CLOCK;
   if (pulse_ != 0) return;
+  UpdatePhrase();
   if (bank_ == BANK_EUCLIDEAN || options_.output_mode == OUTPUT_MODE_EUCLIDEAN) {
     EvaluateEuclidean();
   } else {
