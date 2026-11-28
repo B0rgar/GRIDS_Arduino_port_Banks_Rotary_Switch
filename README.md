@@ -122,6 +122,5 @@ The per-bank maps are listed in `bank_maps.h` and wired up in `pattern_generator
 
 ## Credits and licence
 
-This is a derived work of **Mutable Instruments Grids** by Emilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorack/tree/master/grids)). It is released under the **GNU General Public License, version 3 or later**, and keeps the original copyright notices in the source files. Include the GPL-3.0 licence text as `LICENSE` in this repository.
-
+This is a derived work of **Mutable Instruments Grids** by Emilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorack/tree/master/grids)). It is released under the **GNU General Public License, version 3 or later**, and keeps the original copyright notices in the source files. Include the GPL-3.0 
 The additional banks, rotary selector and extra outputs were developed with AI assistance (Claude, GitHub Copilot).
